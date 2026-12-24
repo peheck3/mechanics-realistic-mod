@@ -39,6 +39,11 @@ jobs:
             echo "work_dir=_build_src" >> $GITHUB_ENV
           fi
 
+      - name: Patch javax.annotation.Nullable to JetBrains Nullable
+        run: |
+          grep -rl "javax.annotation.Nullable" "${{ env.work_dir }}/src" | xargs -r sed -i 's/import javax\.annotation\.Nullable;/import org.jetbrains.annotations.Nullable;/g'
+          echo "Patch aplicado nos arquivos que usavam javax.annotation.Nullable."
+
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
