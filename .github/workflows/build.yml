@@ -16,11 +16,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract RealisticCombatAI v12 ZIP
+      - name: Extract RealisticCombatAI v13 ZIP
         run: |
-          ZIP_FILE="RealisticCombatAI-Fabric-v12.zip"
+          ZIP_FILE="RealisticCombatAI-Fabric-v13.zip"
           if [ ! -f "$ZIP_FILE" ]; then
-            ZIP_FILE=$(ls -t RealisticCombatAI-Fabric-v12*.zip RealisticCombatAI-Fabric-*.zip *.zip 2>/dev/null | head -n 1)
+            ZIP_FILE=$(ls -t RealisticCombatAI-Fabric-v13*.zip RealisticCombatAI-Fabric-*.zip *.zip 2>/dev/null | head -n 1)
           fi
           if [ -z "$ZIP_FILE" ]; then
             echo "Nenhum .zip encontrado na raiz do repositório."
@@ -38,9 +38,10 @@ jobs:
             echo "work_dir=${SUB:-_build_src}" >> $GITHUB_ENV
           fi
 
-      - name: Patch javax.annotation.Nullable
+      - name: Patch javax.annotation.Nullable and MapColor.DEEPSLATE
         run: |
           grep -rl "javax.annotation.Nullable" "${{ env.work_dir }}/src" 2>/dev/null | xargs -r sed -i 's/import javax\.annotation\.Nullable;/import org.jetbrains.annotations.Nullable;/g' || true
+          grep -rl "MapColor\.DEEPSLATE\b" "${{ env.work_dir }}/src" 2>/dev/null | xargs -r sed -i 's/MapColor\.DEEPSLATE\b/MapColor.DEEPSLATE_GRAY/g' || true
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -80,6 +81,6 @@ jobs:
       - name: Publish JAR to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v12.0.0-build.${{ github.run_number }}
-          name: RealisticCombatAI Fabric v12.0.0 (Build #${{ github.run_number }})
+          tag_name: v13.0.0-build.${{ github.run_number }}
+          name: RealisticCombatAI Fabric v13.0.0 (Build #${{ github.run_number }})
           files: ${{ steps.jar.outputs.jar_path }}
