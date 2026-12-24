@@ -23,18 +23,16 @@ jobs:
             echo "Nenhum .zip encontrado na raiz do repositório."
             exit 1
           fi
-          echo "Extraindo: $ZIP_FILE"
           rm -rf _build_src
           mkdir -p _build_src
           unzip -q "$ZIP_FILE" -d _build_src
 
-          # Caso o ZIP tenha uma subpasta única contendo build.gradle, sobe ela
           if [ ! -f _build_src/build.gradle ]; then
             SUB=$(find _build_src -maxdepth 2 -name "build.gradle" | head -n 1 | xargs -r dirname)
             if [ -n "$SUB" ]; then
               echo "work_dir=$SUB" >> $GITHUB_ENV
             else
-              echo "build.gradle não encontrado após extrair."
+              echo "build.gradle não encontrado."
               exit 1
             fi
           else
@@ -51,12 +49,11 @@ jobs:
         working-directory: ${{ env.work_dir }}
         run: |
           chmod +x gradlew
-          ./gradlew build --no-daemon
+          ./gradlew build --no-daemon --warning-mode all
 
       - name: Find and verify remapped JAR
         id: jar
         run: |
-          # No Fabric Loom, prioriza o JAR remapeado (sem -dev, -sources, -shadow)
           JAR_PATH=$(find "${{ env.work_dir }}/build/libs" -maxdepth 1 -name '*.jar' \
             ! -name '*-dev.jar' \
             ! -name '*-sources.jar' \
@@ -69,10 +66,8 @@ jobs:
           fi
 
           SIZE=$(stat -c%s "$JAR_PATH")
-          echo "JAR encontrado: $JAR_PATH ($SIZE bytes)"
           test "$SIZE" -ge 10240
           unzip -l "$JAR_PATH" | grep -q "fabric.mod.json"
-
           echo "jar_path=$JAR_PATH" >> $GITHUB_OUTPUT
 
       - name: Publish JAR to GitHub Releases
