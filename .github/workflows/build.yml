@@ -16,11 +16,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract RealisticCombatAI v9 ZIP
+      - name: Extract RealisticCombatAI v10 ZIP
         run: |
-          ZIP_FILE="RealisticCombatAI-Fabric-v9.zip"
+          ZIP_FILE="RealisticCombatAI-Fabric-v10.zip"
           if [ ! -f "$ZIP_FILE" ]; then
-            ZIP_FILE=$(ls -t RealisticCombatAI-Fabric-v9*.zip RealisticCombatAI-Fabric-*.zip *.zip 2>/dev/null | head -n 1)
+            ZIP_FILE=$(ls -t RealisticCombatAI-Fabric-v10*.zip RealisticCombatAI-Fabric-*.zip *.zip 2>/dev/null | head -n 1)
           fi
           if [ -z "$ZIP_FILE" ]; then
             echo "Nenhum .zip encontrado na raiz do repositório."
@@ -35,12 +35,7 @@ jobs:
             echo "work_dir=_build_src" >> $GITHUB_ENV
           else
             SUB=$(find _build_src -maxdepth 2 -name "build.gradle" | head -n 1 | xargs -r dirname)
-            if [ -n "$SUB" ]; then
-              echo "work_dir=$SUB" >> $GITHUB_ENV
-            else
-              echo "build.gradle não encontrado após extrair."
-              exit 1
-            fi
+            echo "work_dir=${SUB:-_build_src}" >> $GITHUB_ENV
           fi
 
       - name: Patch javax.annotation.Nullable
@@ -85,6 +80,6 @@ jobs:
       - name: Publish JAR to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v9.0.0-build.${{ github.run_number }}
-          name: RealisticCombatAI Fabric v9.0.0 (Build #${{ github.run_number }})
+          tag_name: v10.0.0-build.${{ github.run_number }}
+          name: RealisticCombatAI Fabric v10.0.0 (Build #${{ github.run_number }})
           files: ${{ steps.jar.outputs.jar_path }}
