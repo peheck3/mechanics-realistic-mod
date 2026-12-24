@@ -1,46 +1,89 @@
-name: Build and Release JAR
+name: Build and Release
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
+      - name: Localizar projeto (raiz ou .zip)
+        run: |
+          set -euo pipefail
+          if [ -f build.gradle ]; then
+            DIR="."
+          else
+            mapfile -t ZIPS < <(find . -maxdepth 1 -name '*.zip' | sort)
+            [ "${#ZIPS[@]}" -eq 1 ] || { echo "::error::Esperado build.gradle na raiz ou exatamente um .zip"; exit 1; }
+            mkdir _src
+            unzip -q "${ZIPS[0]}" -d _src
+            FOUND=$(find _src -maxdepth 3 -name build.gradle | head -n 1)
+            [ -n "$FOUND" ] || { echo "::error::build.gradle não encontrado no zip"; exit 1; }
+            DIR=$(dirname "$FOUND")
+          fi
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
         with:
+          distribution: temurin
           java-version: '17'
-          distribution: 'temurin'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.8'
 
-      - name: Build Mod JAR
-        run: gradle build --no-daemon --stacktrace
-
-      - name: Verify JAR contents before release
-        id: jar
+      - name: Compilar
         run: |
-          JAR_PATH=$(find build/libs -maxdepth 1 -name 'realisticcombatai-*.jar' ! -name '*-sources.jar' ! -name '*-slim.jar' | head -n 1)
-          test -n "$JAR_PATH"
-          unzip -l "$JAR_PATH" | grep -q "META-INF/mods.toml"
-          echo "jar_path=$JAR_PATH" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            sed -i 's/\r$//' gradlew
+            chmod +x gradlew
+            ./gradlew build --no-daemon --stacktrace
+          else
+            gradle build --no-daemon --stacktrace
+          fi
 
-      - name: Publish JAR to GitHub Releases
+      - name: Validar o .jar
+        run: |
+          set -euo pipefail
+          mapfile -t JARS < <(find "$PROJECT_DIR/build/libs" -maxdepth 1 -name '*.jar' \
+            ! -name '*-sources.jar' ! -name '*-slim.jar' ! -name '*-api.jar')
+          [ "${#JARS[@]}" -eq 1 ] || { echo "::error::Esperado 1 jar, achei ${#JARS[@]}"; exit 1; }
+          JAR="${JARS[0]}"
+          SIZE=$(stat -c%s "$JAR")
+          [ "$SIZE" -ge 10240 ] || { echo "::error::Jar pequeno demais ($SIZE bytes)"; exit 1; }
+          unzip -Z1 "$JAR" > jar-list.txt
+          for f in META-INF/mods.toml pack.mcmeta \
+                   com/realisticcombat/RealisticCombatMod.class \
+                   assets/realisticcombatai/lang/pt_br.json \
+                   assets/realisticcombatai/textures/item/longsword.png; do
+            grep -qxF "$f" jar-list.txt || { echo "::error::Faltando no jar: $f"; exit 1; }
+          done
+          echo "Jar válido: $JAR ($SIZE bytes)"
+          echo "JAR_PATH=$JAR" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: realisticcombatai-jar
+          path: ${{ env.JAR_PATH }}
+          if-no-files-found: error
+
+      - name: Publicar Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.0-build.${{ github.run_number }}
-          name: RealisticCombatAI v3.0.0 (Build #${{ github.run_number }})
-          files: ${{ steps.jar.outputs.jar_path }}
+          tag_name: v5.0.0-build.${{ github.run_number }}
+          name: Realistic Combat AI 5.0.0 (build ${{ github.run_number }})
+          files: ${{ env.JAR_PATH }}
+          fail_on_unmatched_files: true
