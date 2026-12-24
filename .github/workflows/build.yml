@@ -16,33 +16,33 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract ZIP into temp folder
+      - name: Extract latest ZIP into temp folder
         run: |
-          ZIP_FILE=$(ls realisticcombatai-fabric-*.zip *.zip 2>/dev/null | head -n 1)
+          ZIP_FILE=$(ls -t RealisticCombatAI-Fabric-*.zip realisticcombatai-fabric-*.zip *.zip 2>/dev/null | head -n 1)
           if [ -z "$ZIP_FILE" ]; then
             echo "Nenhum .zip encontrado na raiz do repositório."
             exit 1
           fi
+          echo "Extraindo: $ZIP_FILE"
           rm -rf _build_src
           mkdir -p _build_src
           unzip -q "$ZIP_FILE" -d _build_src
 
-          if [ ! -f _build_src/build.gradle ]; then
+          if [ -f _build_src/build.gradle ]; then
+            echo "work_dir=_build_src" >> $GITHUB_ENV
+          else
             SUB=$(find _build_src -maxdepth 2 -name "build.gradle" | head -n 1 | xargs -r dirname)
             if [ -n "$SUB" ]; then
               echo "work_dir=$SUB" >> $GITHUB_ENV
             else
-              echo "build.gradle não encontrado."
+              echo "build.gradle não encontrado após extrair."
               exit 1
             fi
-          else
-            echo "work_dir=_build_src" >> $GITHUB_ENV
           fi
 
-      - name: Patch javax.annotation.Nullable to JetBrains Nullable
+      - name: Patch javax.annotation.Nullable
         run: |
-          grep -rl "javax.annotation.Nullable" "${{ env.work_dir }}/src" | xargs -r sed -i 's/import javax\.annotation\.Nullable;/import org.jetbrains.annotations.Nullable;/g'
-          echo "Patch aplicado nos arquivos que usavam javax.annotation.Nullable."
+          grep -rl "javax.annotation.Nullable" "${{ env.work_dir }}/src" 2>/dev/null | xargs -r sed -i 's/import javax\.annotation\.Nullable;/import org.jetbrains.annotations.Nullable;/g' || true
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -50,20 +50,23 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
       - name: Build Fabric Mod JAR
         working-directory: ${{ env.work_dir }}
         run: |
-          chmod +x gradlew
-          ./gradlew build --no-daemon --warning-mode all
+          gradle remapJar --no-daemon
 
       - name: Find and verify remapped JAR
         id: jar
         run: |
-          JAR_PATH=$(find "${{ env.work_dir }}/build/libs" -maxdepth 1 -name '*.jar' \
+          JAR_PATH=$(find "${{ env.work_dir }}/build/libs" -maxdepth 1 -name 'realisticcombatai-*.jar' \
             ! -name '*-dev.jar' \
             ! -name '*-sources.jar' \
-            ! -name '*-shadow.jar' \
-            | head -n 1)
+            ! -name '*-shadow.jar' | head -n 1)
 
           if [ -z "$JAR_PATH" ]; then
             echo "Nenhum JAR final encontrado em build/libs."
@@ -71,6 +74,7 @@ jobs:
           fi
 
           SIZE=$(stat -c%s "$JAR_PATH")
+          echo "JAR: $JAR_PATH ($SIZE bytes)"
           test "$SIZE" -ge 10240
           unzip -l "$JAR_PATH" | grep -q "fabric.mod.json"
           echo "jar_path=$JAR_PATH" >> $GITHUB_OUTPUT
@@ -78,6 +82,6 @@ jobs:
       - name: Publish JAR to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v6.0.0-build.${{ github.run_number }}
-          name: RealisticCombatAI Fabric v6.0.0 (Build #${{ github.run_number }})
+          tag_name: v8.0.0-build.${{ github.run_number }}
+          name: RealisticCombatAI Fabric v8.0.0 (Build #${{ github.run_number }})
           files: ${{ steps.jar.outputs.jar_path }}
