@@ -1,89 +1,83 @@
-name: Build and Release
+name: Build and Release JAR
 
 on:
   push:
-    branches: [main, master]
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
   contents: write
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Localizar projeto (raiz ou .zip)
+      - name: Extract ZIP into temp folder
         run: |
-          set -euo pipefail
-          if [ -f build.gradle ]; then
-            DIR="."
-          else
-            mapfile -t ZIPS < <(find . -maxdepth 1 -name '*.zip' | sort)
-            [ "${#ZIPS[@]}" -eq 1 ] || { echo "::error::Esperado build.gradle na raiz ou exatamente um .zip"; exit 1; }
-            mkdir _src
-            unzip -q "${ZIPS[0]}" -d _src
-            FOUND=$(find _src -maxdepth 3 -name build.gradle | head -n 1)
-            [ -n "$FOUND" ] || { echo "::error::build.gradle não encontrado no zip"; exit 1; }
-            DIR=$(dirname "$FOUND")
+          ZIP_FILE=$(ls realisticcombatai-fabric-*.zip *.zip 2>/dev/null | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "Nenhum .zip encontrado na raiz do repositório."
+            exit 1
           fi
-          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Extraindo: $ZIP_FILE"
+          rm -rf _build_src
+          mkdir -p _build_src
+          unzip -q "$ZIP_FILE" -d _build_src
 
-      - uses: actions/setup-java@v4
+          # Caso o ZIP tenha uma subpasta única contendo build.gradle, sobe ela
+          if [ ! -f _build_src/build.gradle ]; then
+            SUB=$(find _build_src -maxdepth 2 -name "build.gradle" | head -n 1 | xargs -r dirname)
+            if [ -n "$SUB" ]; then
+              echo "work_dir=$SUB" >> $GITHUB_ENV
+            else
+              echo "build.gradle não encontrado após extrair."
+              exit 1
+            fi
+          else
+            echo "work_dir=_build_src" >> $GITHUB_ENV
+          fi
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
           java-version: '17'
+          distribution: 'temurin'
 
-      - uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: '8.8'
-
-      - name: Compilar
+      - name: Build Fabric Mod JAR
+        working-directory: ${{ env.work_dir }}
         run: |
-          set -euo pipefail
-          cd "$PROJECT_DIR"
-          if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
-            sed -i 's/\r$//' gradlew
-            chmod +x gradlew
-            ./gradlew build --no-daemon --stacktrace
-          else
-            gradle build --no-daemon --stacktrace
+          chmod +x gradlew
+          ./gradlew build --no-daemon
+
+      - name: Find and verify remapped JAR
+        id: jar
+        run: |
+          # No Fabric Loom, prioriza o JAR remapeado (sem -dev, -sources, -shadow)
+          JAR_PATH=$(find "${{ env.work_dir }}/build/libs" -maxdepth 1 -name '*.jar' \
+            ! -name '*-dev.jar' \
+            ! -name '*-sources.jar' \
+            ! -name '*-shadow.jar' \
+            | head -n 1)
+
+          if [ -z "$JAR_PATH" ]; then
+            echo "Nenhum JAR final encontrado em build/libs."
+            exit 1
           fi
 
-      - name: Validar o .jar
-        run: |
-          set -euo pipefail
-          mapfile -t JARS < <(find "$PROJECT_DIR/build/libs" -maxdepth 1 -name '*.jar' \
-            ! -name '*-sources.jar' ! -name '*-slim.jar' ! -name '*-api.jar')
-          [ "${#JARS[@]}" -eq 1 ] || { echo "::error::Esperado 1 jar, achei ${#JARS[@]}"; exit 1; }
-          JAR="${JARS[0]}"
-          SIZE=$(stat -c%s "$JAR")
-          [ "$SIZE" -ge 10240 ] || { echo "::error::Jar pequeno demais ($SIZE bytes)"; exit 1; }
-          unzip -Z1 "$JAR" > jar-list.txt
-          for f in META-INF/mods.toml pack.mcmeta \
-                   com/realisticcombat/RealisticCombatMod.class \
-                   assets/realisticcombatai/lang/pt_br.json \
-                   assets/realisticcombatai/textures/item/longsword.png; do
-            grep -qxF "$f" jar-list.txt || { echo "::error::Faltando no jar: $f"; exit 1; }
-          done
-          echo "Jar válido: $JAR ($SIZE bytes)"
-          echo "JAR_PATH=$JAR" >> "$GITHUB_ENV"
+          SIZE=$(stat -c%s "$JAR_PATH")
+          echo "JAR encontrado: $JAR_PATH ($SIZE bytes)"
+          test "$SIZE" -ge 10240
+          unzip -l "$JAR_PATH" | grep -q "fabric.mod.json"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: realisticcombatai-jar
-          path: ${{ env.JAR_PATH }}
-          if-no-files-found: error
+          echo "jar_path=$JAR_PATH" >> $GITHUB_OUTPUT
 
-      - name: Publicar Release
+      - name: Publish JAR to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.0.0-build.${{ github.run_number }}
-          name: Realistic Combat AI 5.0.0 (build ${{ github.run_number }})
-          files: ${{ env.JAR_PATH }}
-          fail_on_unmatched_files: true
+          tag_name: v6.0.0-build.${{ github.run_number }}
+          name: RealisticCombatAI Fabric v6.0.0 (Build #${{ github.run_number }})
+          files: ${{ steps.jar.outputs.jar_path }}
