@@ -16,11 +16,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract RealisticCombatAI v19 ZIP
+      - name: Extract RealisticCombatAI v20 ZIP
         run: |
-          ZIP_FILE="RealisticCombatAI-Fabric-v19.zip"
+          ZIP_FILE="RealisticCombatAI-Fabric-v20-release.zip"
           if [ ! -f "$ZIP_FILE" ]; then
-            ZIP_FILE=$(ls -t RealisticCombatAI-Fabric-v19*.zip RealisticCombatAI-Fabric-*.zip *.zip 2>/dev/null | head -n 1)
+            ZIP_FILE=$(ls -t RealisticCombatAI-Fabric-v20*.zip RealisticCombatAI-Fabric-*.zip *.zip 2>/dev/null | head -n 1)
           fi
           if [ -z "$ZIP_FILE" ]; then
             echo "Nenhum .zip encontrado na raiz do repositório."
@@ -86,6 +86,6 @@ jobs:
       - name: Publish JAR to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v19.0.0-build.${{ github.run_number }}
-          name: RealisticCombatAI Fabric v19.0.0 (Build #${{ github.run_number }})
+          tag_name: v20.0.0-build.${{ github.run_number }}
+          name: RealisticCombatAI Fabric v20.0.0 (Build #${{ github.run_number }})
           files: ${{ steps.jar.outputs.jar_path }}
